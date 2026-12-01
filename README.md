@@ -104,7 +104,7 @@ stays small (`buffer_containers=1` by default).
 | HTTP 401 | Webhook secret ≠ Modal `WEBHOOK_SECRET` |
 | HTTP 204 + `X-Runner-Modal-Reason` | Admit miss: allowlist, labels, missing `self-hosted` |
 | HTTP 503 | Soft `max_concurrent`, or delivery in flight |
-| Job queued forever | Sandbox logs (JIT / boot); `GET /health`; Function `*.modal.run` URL |
+| Job queued forever | Sandbox logs (JIT / boot); `GET /health`; Function `*.modal.run` URL; `reconcile` Function logs |
 
 ## How it works
 
@@ -119,6 +119,11 @@ GitHub workflow_job
 ```
 
 `max_concurrent` is soft (list-then-create). See [SECURITY.md](SECURITY.md).
+
+GitHub never redelivers a `workflow_job` delivery that failed or timed out. A scheduled
+`reconcile` Function (`reconcile_period=`, default 120 s; `None` disables) starts the
+runner of any admitted job queued five minutes with no Sandbox, and logs a warning
+each time. Its token (`github_secret`) also needs Actions: read.
 
 ## Imperative jobs
 

@@ -327,6 +327,59 @@ def test_runner_create_mounts_registration_and_webhook_secrets_in_controller(
         assert register.call_args.kwargs["buffer_containers"] == 1
 
 
+@pytest.mark.parametrize("period", [120, None])
+def test_runner_create_schedules_reconcile_with_registration_secret_only(
+    period: int | None,
+) -> None:
+    app = MagicMock()
+    app.name = "acme-ci"
+    github = MagicMock()
+    github.name = "github-token"
+    webhook = MagicMock()
+    webhook.name = "github-webhook"
+    runner_handle = Runner.from_name("acme", create_if_missing=True)
+
+    with (
+        patch.object(Runner, "from_name", return_value=runner_handle),
+        patch.object(runner_handle, "hydrate"),
+        patch.object(runner_handle, "persist_meta"),
+        patch.object(Runner, "control_plane_image", return_value=MagicMock()),
+        patch("runner_modal.runner.modal.App.lookup", return_value=MagicMock()),
+        patch(
+            "runner_modal.runner.modal.concurrent",
+            side_effect=lambda **kw: lambda f: f,
+        ),
+        patch(
+            "runner_modal.runner.modal.asgi_app",
+            side_effect=lambda **kw: lambda f: f,
+        ),
+        patch("runner_modal.runner.modal.Period") as every,
+        patch.object(app, "function", return_value=lambda f: f) as register,
+    ):
+        Runner.create(
+            app=app,
+            name="acme",
+            github_secret=github,
+            webhook_secret=webhook,
+            repositories=["acme/api"],
+            labels=["self-hosted", "modal", "acme"],
+            job_image=MagicMock(),
+            reconcile_period=period,
+        )
+
+    names = [call.kwargs["name"] for call in register.call_args_list]
+    if period is None:
+        assert names == ["webhook"]
+        return
+    assert names == ["reconcile", "webhook"]
+    reconcile = register.call_args_list[0].kwargs
+    every.assert_called_once_with(seconds=120)
+    assert reconcile["schedule"] is every.return_value
+    assert reconcile["secrets"] == [github]
+    assert reconcile["env"]["RUNNER_MODAL_NAME"] == "acme"
+    assert reconcile["max_containers"] == 1
+
+
 def test_runner_create_rejects_empty_labels_and_repositories() -> None:
     app = MagicMock()
     app.name = "acme-ci"

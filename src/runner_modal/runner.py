@@ -25,6 +25,7 @@ from runner_modal.meta import (
     KIND_TAG,
     META_KEY,
     POOL_TAG,
+    RECONCILE_FUNCTION,
     WEBHOOK_FUNCTION,
     RunnerInfo,
     RunnerMeta,
@@ -32,6 +33,8 @@ from runner_modal.meta import (
 
 RUNNER_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,127}$")
 WEBHOOK_TIMEOUT_SECONDS = 300
+RECONCILE_PERIOD_SECONDS = 120
+RECONCILE_TIMEOUT_SECONDS = 600
 DEFAULT_JOB_TIMEOUT_SECONDS = 60 * 60
 WEBHOOK_MAX_INPUTS = 64
 
@@ -519,6 +522,7 @@ class Runner:
         memory: int | tuple[int, int] | None = None,
         runtime: Literal["gvisor", "vm"] | None = None,
         job_timeout: int | None = None,
+        reconcile_period: int | None = RECONCILE_PERIOD_SECONDS,
     ) -> Self:
         """Register ASGI webhook Function on ``app`` (definition-time).
 
@@ -529,6 +533,10 @@ class Runner:
         ``job_image`` overrides the job recipe; ``image`` configures the webhook.
         ``cpu`` / ``memory`` / ``gpu`` / ``runtime`` are default Job Sandbox resources.
         ``job_timeout`` (seconds) is the Job Sandbox timeout; default one hour.
+        ``reconcile_period`` (seconds, default 120; ``None`` disables) schedules the
+        ``reconcile`` Function: it starts the runner of any admitted job queued five
+        minutes with no Sandbox, since GitHub never redelivers a lost ``workflow_job``
+        delivery. It mounts only ``github_secret``; its token also needs Actions: read.
         ``min_containers`` defaults to ``0``; ``buffer_containers`` defaults to ``1``.
         """
         if not RUNNER_NAME_RE.fullmatch(name):
@@ -645,8 +653,22 @@ class Runner:
         run_env["RUNNER_MODAL_NAME"] = name
 
         control_image = image if image is not None else cls.control_plane_image()
+        from runner_modal.reconcile import reconcile as reconcile_entry
         from runner_modal.webhook import webhook as webhook_entry
 
+        if reconcile_period is not None:
+            app.function(
+                name=RECONCILE_FUNCTION,
+                image=control_image,
+                secrets=[github_secret],
+                env=run_env,
+                region=region,
+                cloud=cloud,
+                schedule=modal.Period(seconds=reconcile_period),
+                max_containers=1,
+                timeout=RECONCILE_TIMEOUT_SECONDS,
+                proxy=proxy,
+            )(reconcile_entry)
         app.function(
             name=WEBHOOK_FUNCTION,
             image=control_image,
