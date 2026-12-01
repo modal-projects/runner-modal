@@ -9,7 +9,7 @@ description: >-
 
 # Deploying runner-modal
 
-Operator-deployed webhook Function + one Job Sandbox per `workflow_job`.
+Operator-deployed control plane (Cls `ControlPlane`: webhook + reconcile) + one Job Sandbox per `workflow_job`.
 Not a managed service. Human DX: `README.md`. Trust: `SECURITY.md`.
 
 Copy `examples/basic/app.py` (CPU) or `examples/gpu/app.py` (GPU). Do not
@@ -20,11 +20,11 @@ invent a second resource profile on the same App.
 - Pin with `uv add git+https://github.com/modal-projects/runner-modal.git@v0.1.0`.
   Deploy from a checkout so Images can `add_local_python_source("runner_modal")`.
 - Two named Secrets, never one: `github-token` (`GITHUB_TOKEN`, controller only)
-  and `github-webhook` (`WEBHOOK_SECRET`, webhook Function only). Jobs receive
+  and `github-webhook` (`WEBHOOK_SECRET`, control plane only). Jobs receive
   only a single-use JIT configuration, never either reusable credential.
 - One `Runner.create` per `modal.App` = one resource profile. GPU is a
   separate App. `repositories` required. Labels must include `self-hosted`.
-- `cpu` / `memory` / `gpu` are Job defaults, not webhook Function size.
+- `cpu` / `memory` / `gpu` are Job defaults, not control-plane size.
 - Do not use a Modal Server for the webhook (503 on zero→one). Inputs queue.
 - Redeploy overwrites Runner meta (last deploy wins).
 

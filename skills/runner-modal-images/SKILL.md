@@ -9,7 +9,7 @@ description: >-
 # Customizing runner-modal Job images
 
 Jobs load the published Named Image `{name}-job`.
-`Runner.create(image=)` is the **webhook Function** image only.
+`Runner.create(image=)` is the **control plane** (`ControlPlane` Cls and the reconcile schedule) image only.
 
 ## Rules
 

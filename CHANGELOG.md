@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- `Runner.create` schedules a `reconcile` Function (`reconcile_period=`, default 120 s; `None` disables) that starts the runner of any admitted job queued five minutes with no Sandbox: GitHub never redelivers a lost `workflow_job` delivery. The `github_secret` token now also needs Actions: read.
+- **Breaking:** the control plane is the Cls `ControlPlane` (`@modal.concurrent(max_inputs=20)`, was a Function with 64), serving the `webhook` ASGI method and a `reconcile` method. The webhook URL changes (it now names the class): update the repository webhook's Payload URL after deploying (`Runner.from_name(...).url`).
+- `ControlPlane.reconcile` starts the runner of any admitted job queued five minutes with no Sandbox: GitHub never redelivers a lost `workflow_job` delivery. A scheduled Function spawns it every `reconcile_period=` seconds (default 120; `None` disables), because Modal cannot schedule a Cls. The `github_secret` token now also needs Actions: read.
 - `Runner.create(job_timeout=...)` sets the pool's job Sandbox timeout in seconds (default one hour), for jobs that run longer than an hour. `Runner.Job.create(timeout=...)` still overrides it per job.
 
 ## Fork security fixes

@@ -18,6 +18,7 @@ DEFAULT_RUNNER_SHA256 = (
 JOB_MODULE = "runner_modal.entrypoint"
 WEBHOOK_FUNCTION = "webhook"
 RECONCILE_FUNCTION = "reconcile"
+CONTROL_PLANE_CLASS = "ControlPlane"
 PACKAGE_VERSION = "0.1.0"
 # Documented install pin for operators (`uv add …`). Image builds install
 # runtime deps from PyPI and bake local ``runner_modal`` via

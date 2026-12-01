@@ -7,7 +7,6 @@ import contextlib
 import hashlib
 import hmac
 import logging
-import os
 import time
 from collections.abc import Mapping
 from typing import Literal, Self
@@ -25,15 +24,6 @@ OUTCOME_HEADER = "X-Runner-Modal-Outcome"
 REASON_HEADER = "X-Runner-Modal-Reason"
 
 log = logging.getLogger("runner_modal.webhook")
-
-
-def webhook() -> FastAPI:
-    """Modal ASGI entry — mounted env only (KeyError if missing)."""
-    return WebhookApp(
-        os.environ["RUNNER_MODAL_NAME"],
-        webhook_secret=os.environ["WEBHOOK_SECRET"],
-        github_token=os.environ["GITHUB_TOKEN"],
-    ).fastapi
 
 
 class DeliveryRecord(BaseModel):

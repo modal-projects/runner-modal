@@ -16,6 +16,7 @@ import modal
 from runner_modal.entrypoint import JIT_CONFIG_ENV, JOB_SPEC_ENV, JobSpec
 from runner_modal.exceptions import ConcurrencyLimitError
 from runner_modal.meta import (
+    CONTROL_PLANE_CLASS,
     CONTROL_PLANE_DEPS,
     DEFAULT_RUNNER_SHA256,
     DEFAULT_RUNNER_VERSION,
@@ -34,9 +35,8 @@ from runner_modal.meta import (
 RUNNER_NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,127}$")
 WEBHOOK_TIMEOUT_SECONDS = 300
 RECONCILE_PERIOD_SECONDS = 120
-RECONCILE_TIMEOUT_SECONDS = 600
 DEFAULT_JOB_TIMEOUT_SECONDS = 60 * 60
-WEBHOOK_MAX_INPUTS = 64
+CONTROL_PLANE_MAX_INPUTS = 20
 
 
 class RunnerObjects:
@@ -524,19 +524,20 @@ class Runner:
         job_timeout: int | None = None,
         reconcile_period: int | None = RECONCILE_PERIOD_SECONDS,
     ) -> Self:
-        """Register ASGI webhook Function on ``app`` (definition-time).
+        """Register the ``ControlPlane`` Cls on ``app`` (definition-time).
 
-        Call once per App. ``github_secret`` (``GITHUB_TOKEN``) mounts only
-        on the controller.
-        ``webhook_secret`` (``WEBHOOK_SECRET``) mounts on the webhook Function only.
+        Call once per App. The Cls serves the ``webhook`` ASGI method and the
+        ``reconcile`` method, up to 20 inputs per container. ``github_secret``
+        (``GITHUB_TOKEN``) and ``webhook_secret`` (``WEBHOOK_SECRET``) mount on it only.
         ``repositories`` and ``labels`` are required — webhook admission is fail-closed.
         ``job_image`` overrides the job recipe; ``image`` configures the webhook.
         ``cpu`` / ``memory`` / ``gpu`` / ``runtime`` are default Job Sandbox resources.
         ``job_timeout`` (seconds) is the Job Sandbox timeout; default one hour.
         ``reconcile_period`` (seconds, default 120; ``None`` disables) schedules the
-        ``reconcile`` Function: it starts the runner of any admitted job queued five
-        minutes with no Sandbox, since GitHub never redelivers a lost ``workflow_job``
-        delivery. It mounts only ``github_secret``; its token also needs Actions: read.
+        ``reconcile`` Function, which spawns ``ControlPlane.reconcile`` (Modal cannot
+        schedule a Cls): it starts the runner of any admitted job queued five minutes
+        with no Sandbox, since GitHub never redelivers a lost ``workflow_job``
+        delivery. The ``github_secret`` token then also needs Actions: read.
         ``min_containers`` defaults to ``0``; ``buffer_containers`` defaults to ``1``.
         """
         if not RUNNER_NAME_RE.fullmatch(name):
@@ -653,24 +654,9 @@ class Runner:
         run_env["RUNNER_MODAL_NAME"] = name
 
         control_image = image if image is not None else cls.control_plane_image()
-        from runner_modal.reconcile import reconcile as reconcile_entry
-        from runner_modal.webhook import webhook as webhook_entry
+        from runner_modal.control_plane import ControlPlane, reconcile
 
-        if reconcile_period is not None:
-            app.function(
-                name=RECONCILE_FUNCTION,
-                image=control_image,
-                secrets=[github_secret],
-                env=run_env,
-                region=region,
-                cloud=cloud,
-                schedule=modal.Period(seconds=reconcile_period),
-                max_containers=1,
-                timeout=RECONCILE_TIMEOUT_SECONDS,
-                proxy=proxy,
-            )(reconcile_entry)
-        app.function(
-            name=WEBHOOK_FUNCTION,
+        app.cls(
             image=control_image,
             secrets=[github_secret, webhook_secret],
             volumes=vol_map,
@@ -685,11 +671,18 @@ class Runner:
             startup_timeout=startup_timeout,
             ephemeral_disk=ephemeral_disk,
             proxy=proxy,
-        )(
-            modal.concurrent(max_inputs=WEBHOOK_MAX_INPUTS)(
-                modal.asgi_app()(webhook_entry)
-            )
-        )
+        )(modal.concurrent(max_inputs=CONTROL_PLANE_MAX_INPUTS)(ControlPlane))
+        if reconcile_period is not None:
+            app.function(
+                name=RECONCILE_FUNCTION,
+                image=control_image,
+                env={"RUNNER_MODAL_APP": app.name},
+                region=region,
+                cloud=cloud,
+                schedule=modal.Period(seconds=reconcile_period),
+                max_containers=1,
+                proxy=proxy,
+            )(reconcile)
         return runner
 
     @classmethod
@@ -841,13 +834,13 @@ class Runner:
         if not self.meta.app_name or not self.meta.webhook_function:
             return None
         try:
-            fn = modal.Function.from_name(
+            control_plane = modal.Cls.from_name(
                 self.meta.app_name,
-                self.meta.webhook_function,
+                CONTROL_PLANE_CLASS,
                 environment_name=self.environment_name,
                 client=self.client,
             )
-            return fn.get_web_url()
+            return control_plane().webhook.get_web_url()
         except modal.exception.Error:
             return None
 

@@ -94,7 +94,7 @@ CPU and memory accept `(request, limit)` tuples, for example
 Requires Modal SDK 1.6+. Pass `job_image=` to `Runner.create` to publish a custom
 job image; `image=` configures the webhook image.
 `job_timeout=` (seconds, default one hour) caps each job Sandbox's lifetime.
-`cpu` / `memory` / `gpu` are **Job** Sandbox defaults; the webhook Function
+`cpu` / `memory` / `gpu` are **Job** Sandbox defaults; the control plane
 stays small (`buffer_containers=1` by default).
 
 ## Troubleshooting
@@ -104,13 +104,13 @@ stays small (`buffer_containers=1` by default).
 | HTTP 401 | Webhook secret ≠ Modal `WEBHOOK_SECRET` |
 | HTTP 204 + `X-Runner-Modal-Reason` | Admit miss: allowlist, labels, missing `self-hosted` |
 | HTTP 503 | Soft `max_concurrent`, or delivery in flight |
-| Job queued forever | Sandbox logs (JIT / boot); `GET /health`; Function `*.modal.run` URL; `reconcile` Function logs |
+| Job queued forever | Sandbox logs (JIT / boot); `GET /health`; the `ControlPlane` `*.modal.run` URL; `ControlPlane` logs (`reconcile started` / `start_failed`) |
 
 ## How it works
 
 ```text
 GitHub workflow_job
-  → webhook (Function + asgi_app)
+  → ControlPlane.webhook (Cls + asgi_app, 20 inputs per container)
   → admit (repo + labels)
   → claim delivery ID
   → Job.create → mint single-use JIT in controller → Sandbox
@@ -120,10 +120,11 @@ GitHub workflow_job
 
 `max_concurrent` is soft (list-then-create). See [SECURITY.md](SECURITY.md).
 
-GitHub never redelivers a `workflow_job` delivery that failed or timed out. A scheduled
-`reconcile` Function (`reconcile_period=`, default 120 s; `None` disables) starts the
-runner of any admitted job queued five minutes with no Sandbox, and logs a warning
-each time. Its token (`github_secret`) also needs Actions: read.
+GitHub never redelivers a `workflow_job` delivery that failed or timed out. Every
+`reconcile_period=` seconds (default 120; `None` disables), a scheduled Function spawns
+`ControlPlane.reconcile`, which starts the runner of any admitted job queued five
+minutes with no Sandbox and logs a warning each time. The `github_secret` token also
+needs Actions: read.
 
 ## Imperative jobs
 

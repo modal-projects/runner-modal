@@ -2,18 +2,17 @@
 
 GitHub never redelivers a ``workflow_job`` delivery that failed or timed out, and each
 job's unique label means no other runner takes it: one lost delivery leaves the job
-queued until GitHub's 24 h limit. On a schedule, ``Reconciler.run`` lists the queued
-jobs of every admitted repository and starts the missing runners through the webhook's
-own ``Runner.Job.create``, named ``job-<id>`` as the webhook names them, under the
-webhook's completion guard.
+queued until GitHub's 24 h limit. On a schedule (``ControlPlane.reconcile``),
+``Reconciler.run`` lists the queued jobs of every admitted repository and starts the
+missing runners through the webhook's own ``Runner.Job.create``, named ``job-<id>`` as
+the webhook names them, under the webhook's completion guard.
 """
 
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Iterator
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -31,13 +30,6 @@ GRACE_SECONDS = 5 * 60
 PAGE_SIZE = 50
 
 log = logging.getLogger("runner_modal.reconcile")
-
-
-def reconcile() -> None:
-    """Modal scheduled entry — mounted env only (KeyError if missing)."""
-    Reconciler(
-        os.environ["RUNNER_MODAL_NAME"], github_token=os.environ["GITHUB_TOKEN"]
-    ).run(datetime.now(UTC))
 
 
 class Reconciler:

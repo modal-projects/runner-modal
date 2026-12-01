@@ -14,7 +14,7 @@ description: >-
 | HTTP 401 | Webhook secret ≠ Modal `WEBHOOK_SECRET` |
 | HTTP 204 + `X-Runner-Modal-Reason` | Admit miss (below) |
 | HTTP 503 | Soft `max_concurrent`, or delivery in flight |
-| Queued forever | Sandbox logs; `GET /health`; Function URL, not a Server |
+| Queued forever | Sandbox logs; `GET /health`; `ControlPlane` URL, not a Server; `reconcile started` / `start_failed` in the app logs (a lost delivery is recovered within ~7 min) |
 | Matrix collision | Two legs share the same pin |
 | Webhook never hits Modal | Events ≠ **Workflow jobs**; URL missing `/github` |
 
@@ -25,5 +25,5 @@ Admit reasons: `repository_mismatch`, `missing_self_hosted`,
 curl -sS "$URL/health"
 ```
 
-Webhook Function logs: `modal app logs <app-name>`. JIT / boot: Sandbox
+Control plane logs: `modal app logs <app-name>`. JIT / boot: Sandbox
 logs. Do not switch the webhook to a Modal Server to “fix” 503.

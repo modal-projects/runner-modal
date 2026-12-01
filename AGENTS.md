@@ -18,7 +18,7 @@ Concise always-on rules for this repo. Prefer Modal SDK shapes, idiomatic Python
 - Public surface is entity-based: `Runner` + nested `Runner.Job`. Prefer Modal SDK vocabulary (`create` / `from_name` / `objects` / `ephemeral`; Job ≈ Sandbox).
 - Export only via `__all__`. Do not underscore-prefix types for “privacy”; omit them from `__all__` instead.
 - No free public helpers (`spawn`, `parse_labels`, pools, ASGI attach helpers). If a concern is a lead responsibility, put it on an entity (or a method on the owning entity).
-- One `Runner.create` per App. Control plane is a Runner-registered Function `@modal.asgi_app` named `webhook` with `@modal.concurrent`. Runner identity is `RUNNER_MODAL_NAME`. Inputs queue on cold start — do not use Modal Server for GitHub webhooks (503 on zero→one).
+- One `Runner.create` per App. Control plane is the Runner-registered Cls `ControlPlane` with `@modal.concurrent(max_inputs=20)`: `@modal.enter` builds its `WebhookApp` and `Reconciler` once per container, the `webhook` method is the `@modal.asgi_app`, and the `reconcile` method recovers lost deliveries. Modal cannot schedule a Cls, so the scheduled Function `reconcile` only `.spawn()`s that method. Runner identity is `RUNNER_MODAL_NAME`. Inputs queue on cold start — do not use Modal Server for GitHub webhooks (503 on zero→one).
 - Soft capacity (`has_capacity` / `max_concurrent`) is **soft** (list-then-create TOCTOU). Document it as soft; never present it as a linearizable lock.
 - **Job resources:** Modal-twin flat kwargs — `cpu`, `memory`, `gpu`, `runtime`, `experimental_options`. CPU and memory also accept `(request, limit)` tuples. Do **not** invent `ResourceSpec | DockerResources`, xor validators, or `isinstance` resource dispatch. Prefer `docker_image()` when `runtime="vm"`; let Modal enforce GPU vs VM limits.
 - **Admission:** `repositories` is required (non-empty). `admit_reason(labels, repository)` fail-closed. No admit-all mode. `Job.create` enforces the same rules.
@@ -27,7 +27,7 @@ Concise always-on rules for this repo. Prefer Modal SDK shapes, idiomatic Python
 
 - Public primitives take kwargs / `modal.Secret` handles. No ambient `os.environ.get` for credentials or product config on `Runner` / `Job` / `WebhookApp`.
 - Clients and scripts may use env / Modal CLI tokens. Optional `client=` like Modal entities.
-- In-container entrypoints (`webhook()` ASGI entry, `python -m runner_modal.entrypoint`) may read only values **mounted** via `secrets=` / `env=` at create time; KeyError if missing.
+- In-container entrypoints (`ControlPlane`'s enter, the scheduled `reconcile`, `python -m runner_modal.entrypoint`) may read only values **mounted** via `secrets=` / `env=` at create time; KeyError if missing.
 - Split Secrets: `github_secret` (`GITHUB_TOKEN`) and `webhook_secret` (`WEBHOOK_SECRET`) mount on the controller only. Jobs receive only a single-use JIT Secret.
 
 ## Python construction & style
@@ -48,7 +48,7 @@ Concise always-on rules for this repo. Prefer Modal SDK shapes, idiomatic Python
 - FastAPI: HTTP status conveys success. Response models without `ok: bool`. Use `HTTPException` for 401 / 400 / 503.
 - Sync I/O (Modal SDK, httpx): use sync `def` endpoints or `asyncio.to_thread`. Never block `async def` handlers with sync Modal/httpx calls.
 - Credentials via required named Secrets on `Runner.create(github_secret=…, webhook_secret=…)`. `Job.create(github_token=…)` takes the trusted caller’s explicit registration token. Never put `GITHUB_TOKEN`, `WEBHOOK_SECRET`, or JIT strings in Sandbox `env=` dicts.
-- Mint JIT in the trusted controller before creating the Sandbox. Never mount the reusable registration token into Jobs. `WebhookApp` takes explicit `webhook_secret=` and `github_token=`; ASGI entry `webhook()` requires mounted `WEBHOOK_SECRET` / `GITHUB_TOKEN` / `RUNNER_MODAL_NAME`.
+- Mint JIT in the trusted controller before creating the Sandbox. Never mount the reusable registration token into Jobs. `WebhookApp` takes explicit `webhook_secret=` and `github_token=`; `ControlPlane` requires mounted `WEBHOOK_SECRET` / `GITHUB_TOKEN` / `RUNNER_MODAL_NAME`.
 - Verify GitHub webhooks with `hmac.compare_digest` on the raw body before parse. Require `X-GitHub-Delivery` (no job-id fallback).
 
 ## Concurrency & shared state
@@ -60,10 +60,10 @@ Concise always-on rules for this repo. Prefer Modal SDK shapes, idiomatic Python
 
 ## Layout, images, tests
 
-- Modules by responsibility: `runner` / `meta` / `entrypoint` / `webhook` / `exceptions`. Keep nested `Job` if it matches the Modal twin.
+- Modules by responsibility: `runner` / `meta` / `entrypoint` / `webhook` / `reconcile` / `control_plane` / `exceptions`. Keep nested `Job` if it matches the Modal twin.
 - Images: install runtime deps with ``uv_pip_install(*CONTROL_PLANE_DEPS|JOB_DEPS)`` and bake ``add_local_python_source("runner_modal", copy=True)`` until a PyPI release. ``PACKAGE_SPEC`` documents the operator ``uv add`` pin. Named Job Image ``"{name}-job"`` is published at ``Runner.create``; webhook ``Job.create`` uses ``Image.from_name``. No Path / ``add_local_dir``.
 - Default `cache=False`. Shared `/cache` uses a v2 Volume, mounted read-only in jobs. Only separately authorized publishers write it; the webhook does not mount it.
-- One unit test file per impl file (`test_runner.py`, `test_entrypoint.py`, `test_webhook.py`, `test_exceptions.py`, `test_meta.py`).
+- One unit test file per impl file (`test_runner.py`, `test_entrypoint.py`, `test_webhook.py`, `test_reconcile.py`, `test_control_plane.py`, `test_exceptions.py`, `test_meta.py`).
 - Test HMAC failure, delivery claim, admission (repo + labels), and capacity semantics — not only exports / signatures.
 - Retries (tenacity): transient network / timeouts / 5xx only. Never retry 401 / 403 / validation errors.
 
