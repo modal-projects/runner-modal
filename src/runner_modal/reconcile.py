@@ -22,11 +22,11 @@ from runner_modal.exceptions import AuthError
 from runner_modal.runner import Runner
 from runner_modal.webhook import DeliveryStore
 
-#: Longer than a burst's job takes to get its runner through the webhook (measured on
-#: botika-io/forge, 2026-12-01: at most 153 s over 1,418 jobs), so the reconcile never
+#: Well above the time a burst's job takes to get its runner through the webhook (a
+#: few seconds; under 3 minutes in bursts of ~240 jobs a minute), so the reconcile never
 #: races a delivery still in flight.
 GRACE_SECONDS = 5 * 60
-#: A 100-job page of a 130-job run came back 502 from GitHub (2026-12-01).
+#: GitHub has answered 502 to 100-job pages of large runs (jobs carry their steps).
 PAGE_SIZE = 50
 
 log = logging.getLogger("runner_modal.reconcile")

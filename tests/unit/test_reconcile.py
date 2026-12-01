@@ -135,18 +135,18 @@ def reconcile(pool: Pool, transport: httpx.MockTransport) -> list[int]:
 def test_lost_delivery_gets_its_runner(
     pool: Pool, caplog: pytest.LogCaptureFixture
 ) -> None:
-    # botika-io/forge, 2026-12-01: job 142881606604 got no runner; its siblings did.
-    stranded = job(142881606604, 46714109484, 11.5)
+    # Its siblings got runners; its own delivery was lost, and GitHub never redelivers.
+    stranded = job(1001, 100, 11.5)
     transport = github(
-        {"queued": [], "in_progress": [run(46714109484, 12)]},
-        {46714109484: [stranded]},
+        {"queued": [], "in_progress": [run(100, 12)]},
+        {100: [stranded]},
     )
 
     with caplog.at_level(logging.WARNING, logger="runner_modal.reconcile"):
-        assert reconcile(pool, transport) == [142881606604]
+        assert reconcile(pool, transport) == [1001]
 
-    assert pool.created == [("job-142881606604", stranded["labels"])]
-    assert "job_id=142881606604" in caplog.text
+    assert pool.created == [("job-1001", stranded["labels"])]
+    assert "job_id=1001" in caplog.text
 
 
 def test_jobs_the_webhook_handled_or_may_still_handle_are_left_alone(
